@@ -26,6 +26,7 @@ export function demoData(): DemoData {
   config.stageFieldId = 'fldIssueStage';
   config.closedFieldId = 'fldIssueClosed';
   config.stages = DEFAULT_ISSUE_STAGES.map(rule => ({ ...rule, match: [...rule.match] }));
+  config.filter = { enabled: true, fieldId: 'fldIssueLaunch', from: '2026-10', to: '2027-03' };
 
   const fields: Field[] = [
     {
@@ -43,13 +44,18 @@ export function demoData(): DemoData {
     },
     { id: 'fldIssueStage', name: '评审阶段', singleSelect: true, options: ['产品定义', '设计评审', '收集评审', '首样评审', '终样评审'] },
     { id: 'fldIssueClosed', name: '问题状态', singleSelect: true, options: ['已闭环', '未闭环'] },
+    { id: 'fldIssueLaunch', name: '上市时间', singleSelect: false, options: [] },
   ];
 
+  const months = ['2026-11', '2026-12', '2027-01', '2027-02'];
   return {
     config,
     tables: [{ id: 'tbl-demo-issue', name: '体验问题汇总表（演示数据）' }],
     fields,
     tableName: '体验问题汇总表（演示数据）',
-    records: [...DEMO_ISSUE_RECORDS, ...EXTRA_ISSUE_RECORDS],
+    records: [...DEMO_ISSUE_RECORDS, ...EXTRA_ISSUE_RECORDS].map((record, index) => ({
+      ...record,
+      fields: { ...record.fields, fldIssueLaunch: months[index % months.length] },
+    })),
   };
 }

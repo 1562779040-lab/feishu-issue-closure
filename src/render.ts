@@ -95,13 +95,23 @@ function stageTable(config: Config, result: IssuePivotResult, index: number): st
   );
 }
 
-function meta(result: IssuePivotResult, tableName: string): string {
+function filterText(config: Config): string {
+  if (!config.filter.enabled || !config.filter.fieldId) return '';
+  const from = config.filter.from || '不限';
+  const to = config.filter.to || '不限';
+  return `上市时间 ${from} ~ ${to}`;
+}
+
+function meta(config: Config, result: IssuePivotResult, tableName: string): string {
   const notes: string[] = [];
+  if (result.skipped) notes.push(`上市时间过滤 ${result.skipped} 条`);
   if (result.noCompany) notes.push(`未关联产品公司 ${result.noCompany} 条`);
   if (result.noStage) notes.push(`未匹配阶段 ${result.noStage} 条`);
   const table = tableName ? `问题表：${escapeHTML(tableName)} · ` : '';
+  const range = filterText(config);
   return (
     `${table}${result.recordCount} 条问题` +
+    (range ? ` · ${escapeHTML(range)}` : '') +
     (notes.length ? ` · ${escapeHTML(notes.join(' · '))}` : '')
   );
 }
@@ -122,7 +132,7 @@ export function renderBoard(
     `<div class="cockpit">` +
     `<header class="cockpit-head"><div class="titles">` +
     `<h1>${escapeHTML(config.title)}</h1>` +
-    `<p class="meta">${meta(result, tableName)}</p>` +
+    `<p class="meta">${meta(config, result, tableName)}</p>` +
     `</div><div class="tools">` +
     `<button type="button" class="ghost" data-action="refresh">刷新</button>` +
     `<button type="button" class="ghost" data-action="export">导出 CSV</button>` +
@@ -210,6 +220,17 @@ export function renderConfigForm(
     `<h2>四个阶段</h2>` +
     stageRows +
     `<p class="hint">左边是展示名，右边填问题表「评审阶段」里的对应取值（可多个别名，逗号分隔）。匹配不到的问题会在标题下方提示条数。</p>` +
+    `<h2>上市时间筛选</h2>` +
+    `<div class="grid-form">` +
+    `<label class="check wide"><input type="checkbox" data-role="filter-enabled"${config.filter.enabled ? ' checked' : ''} />按上市时间（月份）筛选问题</label>` +
+    `<label class="lbl wide">上市时间字段<select data-role="filter-field">${fieldOptions(
+      fields,
+      config.filter.fieldId,
+    )}</select></label>` +
+    `<label class="lbl">起始月份<input type="month" data-role="filter-from" value="${escapeHTML(config.filter.from)}" /></label>` +
+    `<label class="lbl">结束月份<input type="month" data-role="filter-to" value="${escapeHTML(config.filter.to)}" /></label>` +
+    `</div>` +
+    `<p class="hint">问题表读全量后按「上市时间」字段的月份过滤；留空表示该端不限，未填写上市时间的问题会被排除并在标题下方提示。</p>` +
     `<h2>统计口径</h2>` +
     `<div class="grid-form">` +
     `<label class="lbl">公司排序` +
@@ -267,5 +288,7 @@ export function buildCSV(config: Config, result: IssuePivotResult): string {
       formatRate(total.rate, config.decimals),
     ]);
   });
+  const range = filterText(config);
+  if (range) rows.push([], ['上市时间筛选', range.split(' ').slice(1).join(' ')]);
   return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
 }

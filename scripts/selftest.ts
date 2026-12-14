@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { demoData } from '../src/demo.ts';
-import { defaultConfig, type Config } from '../src/model.ts';
+import { defaultConfig, filterByMonth, monthOf, type Config } from '../src/model.ts';
 import { pivotIssues } from '../src/issue.ts';
 import { buildCSV } from '../src/render.ts';
 import type { RecordItem } from '../src/records.ts';
@@ -76,5 +76,23 @@ const injected = pivotIssues(
   'total',
 );
 assert.ok(buildCSV(config, injected).includes("'=HYPERLINK"), 'CSV 应对公式开头的文本加单引号');
+
+// 上市时间筛选：收窄到单月后应排除其他月份，并统计被过滤条数。
+const narrow = filterByMonth(demo.records, {
+  ...demo.config.filter,
+  from: '2026-12',
+  to: '2026-12',
+});
+assert.ok(narrow.records.length < demo.records.length, '收窄月份应过滤掉记录');
+assert.ok(narrow.skipped > 0, '应统计被过滤的条数');
+assert.ok(
+  narrow.records.every(record => monthOf(record.fields.fldIssueLaunch) === '2026-12'),
+  '过滤后只保留目标月份的问题',
+);
+assert.equal(
+  filterByMonth(demo.records, { ...demo.config.filter, enabled: false }).records.length,
+  demo.records.length,
+  '关闭筛选时不丢记录',
+);
 
 console.log('selftest: all assertions passed');

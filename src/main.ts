@@ -3,6 +3,8 @@ import * as host from './host.ts';
 import {
   autoFill,
   defaultConfig,
+  filterByMonth,
+  pickLaunchField,
   suggestClosedValues,
   validateConfig,
   type Config,
@@ -114,7 +116,9 @@ async function load(): Promise<void> {
   if (state.demo && state.demoData) {
     state.tableName = state.demoData.tableName;
     state.fields = state.demoData.fields;
-    state.result = pivotIssues(state.demoData.records, state.config, [], new Map(), state.config.sortBy);
+    const filtered = filterByMonth(state.demoData.records, state.config.filter);
+    state.result = pivotIssues(filtered.records, state.config, [], new Map(), state.config.sortBy);
+    state.result.skipped = filtered.skipped;
     state.phase = 'board';
     render();
     return;
@@ -151,7 +155,9 @@ async function load(): Promise<void> {
       render();
       return;
     }
-    state.result = pivotIssues(records, state.config, [], new Map(), state.config.sortBy);
+    const filtered = filterByMonth(records, state.config.filter);
+    state.result = pivotIssues(filtered.records, state.config, [], new Map(), state.config.sortBy);
+    state.result.skipped = filtered.skipped;
     state.error = '';
     render();
     await host.rendered();
@@ -251,7 +257,9 @@ async function boot(): Promise<void> {
     state.tableName = demo.tableName;
     state.saved = true;
     document.title = demo.config.title;
-    state.result = pivotIssues(demo.records, demo.config, [], new Map(), demo.config.sortBy);
+    const filteredDemo = filterByMonth(demo.records, demo.config.filter);
+    state.result = pivotIssues(filteredDemo.records, demo.config, [], new Map(), demo.config.sortBy);
+    state.result.skipped = filteredDemo.skipped;
     state.phase = 'board';
     render();
     return;
@@ -341,6 +349,7 @@ async function onChange(event: Event): Promise<void> {
         companyFieldId: '',
         stageFieldId: '',
         closedFieldId: '',
+        filter: { ...state.config.filter, fieldId: '' },
       };
       state.message = '正在读取字段…';
       render();
@@ -379,6 +388,24 @@ async function onChange(event: Event): Promise<void> {
       break;
     case 'lowRate':
       state.config.lowRateEnabled = target.checked;
+      break;
+    case 'filter-enabled':
+      state.config.filter.enabled = target.checked;
+      if (target.checked && !state.config.filter.fieldId) {
+        state.config.filter = {
+          ...state.config.filter,
+          fieldId: pickLaunchField(state.fields),
+        };
+      }
+      break;
+    case 'filter-field':
+      state.config.filter.fieldId = value;
+      break;
+    case 'filter-from':
+      state.config.filter.from = value;
+      break;
+    case 'filter-to':
+      state.config.filter.to = value;
       break;
     default:
       break;
@@ -423,6 +450,12 @@ function onInput(event: Event): void {
       }
       break;
     }
+    case 'filter-from':
+      state.config.filter.from = value;
+      break;
+    case 'filter-to':
+      state.config.filter.to = value;
+      break;
     default:
       break;
   }

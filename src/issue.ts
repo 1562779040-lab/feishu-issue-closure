@@ -20,6 +20,8 @@ export interface IssueCompanyStat {
 
 export interface IssuePivotResult {
   recordCount: number;
+  /** 被上市时间筛选排除的条数。 */
+  skipped: number;
   stages: IssueStageStat[];
   companies: IssueCompanyStat[];
   totals: IssueCell[];
@@ -189,6 +191,7 @@ export function pivotIssues(
 
   return {
     recordCount: records.length,
+    skipped: 0,
     stages: rules.map((rule, index) => ({ name: rule.name, ...totals[index]! })),
     companies,
     totals,

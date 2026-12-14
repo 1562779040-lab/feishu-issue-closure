@@ -1,0 +1,198 @@
+import type { IssueConfig, IssueStageRule } from './model.ts';
+import { normalizeStatus, normalizeText } from './pivot.ts';
+import type { RecordItem } from './records.ts';
+
+export interface IssueCell {
+  closed: number;
+  open: number;
+  total: number;
+  rate: number | null;
+}
+
+export interface IssueStageStat extends IssueCell {
+  name: string;
+}
+
+export interface IssueCompanyStat {
+  company: string;
+  cells: IssueCell[];
+}
+
+export interface IssuePivotResult {
+  recordCount: number;
+  stages: IssueStageStat[];
+  companies: IssueCompanyStat[];
+  totals: IssueCell[];
+  /** 问题没有关联到产品公司的条数。 */
+  noCompany: number;
+  /** 问题没有阶段取值的条数。 */
+  noStage: number;
+}
+
+/** 把问题表的阶段取值归入配置里的固定阶段；匹配不到返回 -1。 */
+function matchStage(stage: string, rules: IssueStageRule[]): number {
+  const value = stage.trim().toLowerCase();
+  if (!value) return -1;
+  return rules.findIndex(rule =>
+    rule.match.some(token => {
+      const item = token.trim().toLowerCase();
+      return !!item && (value === item || value.includes(item));
+    }),
+  );
+}
+
+function emptyCell(): IssueCell {
+  return { closed: 0, open: 0, total: 0, rate: null };
+}
+
+function keyOf(value: unknown): string {
+  return normalizeText(value).trim().toUpperCase();
+}
+
+function isClosed(value: unknown, closedValues: string[]): boolean {
+  const text = normalizeStatus(value);
+  if (!text) return false;
+  return closedValues.some(item => item.trim().toLowerCase() === text.toLowerCase());
+}
+
+export function companyOfIssue(
+  record: RecordItem,
+  config: IssueConfig,
+  lookup: Map<string, string>,
+): string {
+  if (config.companyFieldId) {
+    return normalizeStatus(record.fields[config.companyFieldId]) || '（未填写公司）';
+  }
+  const key = keyOf(record.fields[config.keyFieldId]);
+  if (!key) return '（未关联公司）';
+  return lookup.get(key) ?? '（未匹配到公司）';
+}
+
+/** 货号 → 产品公司，用于问题表没有公司字段时的关联。 */
+export function buildCompanyLookup(
+  records: RecordItem[],
+  keyFieldId: string,
+  companyFieldId: string,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!keyFieldId || !companyFieldId) return map;
+  for (const record of records) {
+    const key = keyOf(record.fields[keyFieldId]);
+    const company = normalizeStatus(record.fields[companyFieldId]);
+    if (key && company && !map.has(key)) map.set(key, company);
+  }
+  return map;
+}
+
+const COMPANY_SUFFIX = /(产品公司|公司)$/;
+
+function baseName(name: string): string {
+  return name.replace(COMPANY_SUFFIX, '').trim();
+}
+
+/**
+ * 问题表里的公司名往往不带「公司」后缀（如「活动铅笔」），
+ * 这里按后缀/包含关系归一到主表的规范公司名，避免出现两行同名不同写的公司。
+ */
+export function resolveCompanyName(name: string, canonical: string[]): string {
+  if (!name) return name;
+  if (canonical.includes(name)) return name;
+  const base = baseName(name);
+  if (!base) return name;
+  let best: string | null = null;
+  for (const candidate of canonical) {
+    const candidateBase = baseName(candidate);
+    if (!candidateBase) continue;
+    const hit =
+      candidateBase === base || candidateBase.includes(base) || base.includes(candidateBase);
+    if (!hit) continue;
+    if (!best || candidateBase.length > baseName(best).length) best = candidate;
+  }
+  return best ?? name;
+}
+
+export function pivotIssues(
+  records: RecordItem[],
+  config: IssueConfig,
+  companyOrder: string[],
+  lookup: Map<string, string>,
+  sortBy: 'total' | 'name' | 'rate' = 'name',
+): IssuePivotResult {
+  const rules = config.stages;
+  const totals = rules.map(() => emptyCell());
+  const buckets = new Map<string, IssueCell[]>();
+  const ensure = (company: string): IssueCell[] => {
+    let cells = buckets.get(company);
+    if (!cells) {
+      cells = rules.map(() => emptyCell());
+      buckets.set(company, cells);
+    }
+    return cells;
+  };
+  let noCompany = 0;
+  let noStage = 0;
+  for (const record of records) {
+    const stage = normalizeStatus(record.fields[config.stageFieldId]);
+    const index = stage ? matchStage(stage, rules) : -1;
+    if (index < 0) {
+      noStage += 1;
+      continue;
+    }
+    const company = resolveCompanyName(companyOfIssue(record, config, lookup), companyOrder);
+    if (!company || company.startsWith('（')) {
+      noCompany += 1;
+      continue;
+    }
+    const cells = ensure(company);
+    const cell = cells[index]!;
+    if (isClosed(record.fields[config.closedFieldId], config.closedValues)) cell.closed += 1;
+    else cell.open += 1;
+    cell.total = cell.closed + cell.open;
+    cell.rate = cell.total ? cell.closed / cell.total : null;
+  }
+
+  // 合计在桶统计完后统一累加，避免逐条重复计算。
+  for (const cells of buckets.values()) {
+    cells.forEach((cell, index) => {
+      const total = totals[index]!;
+      total.closed += cell.closed;
+      total.open += cell.open;
+      total.total += cell.total;
+    });
+  }
+  totals.forEach(total => {
+    total.rate = total.total ? total.closed / total.total : null;
+  });
+
+  const order = new Map(companyOrder.map((company, index) => [company, index]));
+  const totalOf = (cells: IssueCell[]): number => cells.reduce((sum, cell) => sum + cell.total, 0);
+  const rateOf = (cells: IssueCell[]): number => {
+    const total = totalOf(cells);
+    return total ? cells.reduce((sum, cell) => sum + cell.closed, 0) / total : -1;
+  };
+  const companies: IssueCompanyStat[] = [...buckets.entries()]
+    .map(([company, cells]) => ({ company, cells }))
+    .sort((a, b) => {
+      const left = order.get(a.company);
+      const right = order.get(b.company);
+      if (left !== undefined && right !== undefined) return left - right;
+      if (left !== undefined) return -1;
+      if (right !== undefined) return 1;
+      if (sortBy === 'rate') {
+        return rateOf(b.cells) - rateOf(a.cells) || a.company.localeCompare(b.company, 'zh-Hans-CN');
+      }
+      if (sortBy === 'total') {
+        return totalOf(b.cells) - totalOf(a.cells) || a.company.localeCompare(b.company, 'zh-Hans-CN');
+      }
+      return a.company.localeCompare(b.company, 'zh-Hans-CN');
+    });
+
+  return {
+    recordCount: records.length,
+    stages: rules.map((rule, index) => ({ name: rule.name, ...totals[index]! })),
+    companies,
+    totals,
+    noCompany,
+    noStage,
+  };
+}

@@ -1,0 +1,25 @@
+{
+  "name": "feishu-issue-closure",
+  "version": "0.1.0",
+  "private": true,
+  "description": "飞书多维表格仪表盘插件：体验问题关闭率透视（评审阶段 × 产品公司）",
+  "type": "module",
+  "output": "dist",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "dev": "vite",
+    "test": "node scripts/selftest.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@lark-base-open/js-sdk": "1.0.2"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "8.3.5"
+  }
+}
